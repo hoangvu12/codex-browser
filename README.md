@@ -26,12 +26,22 @@ It does **not** add all Claude product features to Codex. It only forwards what 
 
 ## Install (Windows PowerShell)
 
+Run once per browser/profile (or again after reinstalling extension/browser).
+
 From this project folder:
 
 ```powershell
 cd C:\path\to\codex-browser
 .\install-bridge.ps1 -Browser brave -HostMode both -Force
 ```
+
+Or one line:
+
+```powershell
+cd C:\path\to\codex-browser; .\install-bridge.ps1 -Browser brave -HostMode both -Force
+```
+
+For Chrome, replace `-Browser brave` with `-Browser chrome`.
 
 Notes:
 - `HostMode both` registers both host names:
@@ -55,14 +65,16 @@ Why Windows Node: the extension native host runs on Windows; using Windows Node 
 
 ## Verify
 
-1. Reopen browser.
+1. Restart the browser after install.
 2. In Codex, call:
    - `bridge_status`
    - `tabs_context_mcp` (or `tabs_context_mcp` with `createIfEmpty: true`)
    - `navigate` with `tabId`/`tabGroupId` from context if needed.
 3. If daemon is down, MCP auto-opens `https://clau.de/chrome/reconnect` and retries.
 
-Note: opening the sidepanel is still a valid manual fallback, but no longer required for normal reconnect flow.
+`bridge_status` should eventually show `extensionConnected: true`.
+
+Opening the extension sidepanel is a manual fallback. Normal operation should reconnect without opening it every session.
 
 ## Uninstall / rollback
 
@@ -86,7 +98,10 @@ Restore upstream backup:
   - native host wrapper is writing extra stdout (must write only framed native messages).
 - `ECONNREFUSED ...:48765`:
   - native host process not running, or wrong MCP command runtime.
-  - bridge now retries multiple endpoints (`127.0.0.1`, `localhost`, WSL host IP) and auto-opens reconnect URL.
+  - bridge retries multiple endpoints (`127.0.0.1`, `localhost`, WSL host IP) and auto-opens reconnect URL.
+- `Extension is not connected. Open the Claude extension sidepanel first.`:
+  - wait a few seconds after browser startup for extension/native host handshake.
+  - if persistent, rerun `install-bridge.ps1` for the active browser (`brave` or `chrome`) and restart browser.
 - auto-reconnect tuning:
   - `CLAUDE_EXT_BRIDGE_AUTO_RECONNECT=0` to disable.
   - `CLAUDE_EXT_BRIDGE_RECONNECT_URL` to override reconnect URL.

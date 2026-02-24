@@ -70,10 +70,10 @@ if ($HostMode -eq "code" -or $HostMode -eq "both") {
   $hosts += "com.anthropic.claude_code_browser_extension"
 }
 
-foreach ($host in $hosts) {
-  $backup = Backup-Upstream $host
+foreach ($hostName in $hosts) {
+  $backup = Backup-Upstream $hostName
   $args = @{
-    HostName = $host
+    HostName = $hostName
     Browser = $Browser
   }
   if ($NodePath) { $args.NodePath = $NodePath }
