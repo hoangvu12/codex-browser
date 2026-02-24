@@ -56,11 +56,13 @@ Why Windows Node: the extension native host runs on Windows; using Windows Node 
 ## Verify
 
 1. Reopen browser.
-2. Open Claude sidepanel once.
-3. In Codex, call:
+2. In Codex, call:
    - `bridge_status`
    - `tabs_context_mcp` (or `tabs_context_mcp` with `createIfEmpty: true`)
    - `navigate` with `tabId`/`tabGroupId` from context if needed.
+3. If daemon is down, MCP auto-opens `https://clau.de/chrome/reconnect` and retries.
+
+Note: opening the sidepanel is still a valid manual fallback, but no longer required for normal reconnect flow.
 
 ## Uninstall / rollback
 
@@ -83,7 +85,12 @@ Restore upstream backup:
 - `timed out` from extension test:
   - native host wrapper is writing extra stdout (must write only framed native messages).
 - `ECONNREFUSED ...:48765`:
-  - native host process not running, sidepanel not connected, or wrong MCP command runtime.
+  - native host process not running, or wrong MCP command runtime.
+  - bridge now retries multiple endpoints (`127.0.0.1`, `localhost`, WSL host IP) and auto-opens reconnect URL.
+- auto-reconnect tuning:
+  - `CLAUDE_EXT_BRIDGE_AUTO_RECONNECT=0` to disable.
+  - `CLAUDE_EXT_BRIDGE_RECONNECT_URL` to override reconnect URL.
+  - `CLAUDE_EXT_BRIDGE_RECONNECT_COOLDOWN_MS` and `CLAUDE_EXT_BRIDGE_RECONNECT_RETRY_DELAY_MS` to tune timing.
 - `No tab available`:
   - call `tabs_context_mcp` first and pass returned `tabId`/`tabGroupId` to `navigate`.
 

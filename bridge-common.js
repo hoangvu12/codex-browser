@@ -3,9 +3,53 @@
 const fs = require("node:fs");
 const net = require("node:net");
 
-function detectWslWindowsHost() {
-  if (process.platform !== "linux") {
+function parseWslDefaultGateway() {
+  try {
+    const raw = fs.readFileSync("/proc/net/route", "utf8");
+    const lines = raw.split(/\r?\n/);
+    for (let i = 1; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) {
+        continue;
+      }
+      const cols = line.split(/\s+/);
+      if (cols.length < 3) {
+        continue;
+      }
+      const destinationHex = cols[1];
+      const gatewayHex = cols[2];
+      if (destinationHex !== "00000000" || !/^[0-9A-Fa-f]{8}$/.test(gatewayHex)) {
+        continue;
+      }
+      const bytes = gatewayHex.match(/../g);
+      if (!bytes || bytes.length !== 4) {
+        continue;
+      }
+      const addr = bytes
+        .reverse()
+        .map((b) => Number.parseInt(b, 16))
+        .join(".");
+      if (net.isIP(addr) === 4) {
+        return addr;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function parseWslNameserver() {
+  try {
+    const resolv = fs.readFileSync("/etc/resolv.conf", "utf8");
+    const match = resolv.match(/^nameserver\s+([^\s#]+)\s*$/m);
+    return match ? match[1] : null;
+  } catch (_) {
     return null;
+  }
+}
+
+function detectWslWindowsHosts() {
+  if (process.platform !== "linux") {
+    return [];
   }
 
   const isLikelyWsl = (() => {
@@ -24,16 +68,29 @@ function detectWslWindowsHost() {
   })();
 
   if (!isLikelyWsl) {
-    return null;
+    return [];
   }
 
-  try {
-    const resolv = fs.readFileSync("/etc/resolv.conf", "utf8");
-    const match = resolv.match(/^nameserver\s+([^\s#]+)\s*$/m);
-    return match ? match[1] : null;
-  } catch (_) {
-    return null;
-  }
+  const out = [];
+  const seen = new Set();
+  const add = (host) => {
+    if (typeof host !== "string") {
+      return;
+    }
+    const trimmed = host.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      return;
+    }
+    seen.add(trimmed);
+    out.push(trimmed);
+  };
+
+  // In WSL2, default gateway is usually the correct Windows host IP.
+  add(parseWslDefaultGateway());
+  // Keep nameserver as fallback for environments that route through it.
+  add(parseWslNameserver());
+
+  return out;
 }
 
 function isNativeDaemonProcess() {
@@ -41,15 +98,40 @@ function isNativeDaemonProcess() {
   return scriptPath.includes("native-host-daemon");
 }
 
+function buildConnectHosts() {
+  const hosts = [];
+  const seen = new Set();
+
+  const add = (host) => {
+    if (typeof host !== "string") {
+      return;
+    }
+    const trimmed = host.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      return;
+    }
+    seen.add(trimmed);
+    hosts.push(trimmed);
+  };
+
+  add(process.env.CLAUDE_EXT_BRIDGE_HOST);
+  // Prefer localhost first; nameserver IPs can be stale in some WSL setups.
+  add("127.0.0.1");
+  add("localhost");
+  for (const wslHost of detectWslWindowsHosts()) {
+    add(wslHost);
+  }
+
+  return hosts.length ? hosts : ["127.0.0.1"];
+}
+
 const IPC_PORT = Number.parseInt(
   process.env.CLAUDE_EXT_BRIDGE_PORT || "48765",
   10
 );
 
-const IPC_CONNECT_HOST =
-  process.env.CLAUDE_EXT_BRIDGE_HOST ||
-  detectWslWindowsHost() ||
-  "127.0.0.1";
+const CONNECT_HOSTS = buildConnectHosts();
+const IPC_CONNECT_HOST = CONNECT_HOSTS[0];
 
 const IPC_BIND_HOST =
   process.env.CLAUDE_EXT_BRIDGE_BIND_HOST ||
@@ -57,7 +139,11 @@ const IPC_BIND_HOST =
     ? "0.0.0.0"
     : "127.0.0.1");
 
-const IPC_CONNECT_ENDPOINT = { host: IPC_CONNECT_HOST, port: IPC_PORT };
+const IPC_CONNECT_ENDPOINTS = CONNECT_HOSTS.map((host) => ({
+  host,
+  port: IPC_PORT,
+}));
+const IPC_CONNECT_ENDPOINT = IPC_CONNECT_ENDPOINTS[0];
 const IPC_BIND_ENDPOINT = { host: IPC_BIND_HOST, port: IPC_PORT };
 
 const TOOL_DEFS = [
@@ -272,6 +358,7 @@ module.exports = {
   IPC_PORT,
   IPC_CONNECT_HOST,
   IPC_BIND_HOST,
+  IPC_CONNECT_ENDPOINTS,
   IPC_CONNECT_ENDPOINT,
   IPC_BIND_ENDPOINT,
   // Backward compatibility for older imports.

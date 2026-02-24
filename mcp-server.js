@@ -1,13 +1,33 @@
 "use strict";
 
+const { spawnSync } = require("node:child_process");
 const net = require("node:net");
 
-const { IPC_CONNECT_ENDPOINT, TOOL_DEFS, logErr } = require("./bridge-common");
+const {
+  IPC_CONNECT_ENDPOINT,
+  IPC_CONNECT_ENDPOINTS,
+  TOOL_DEFS,
+  logErr,
+} = require("./bridge-common");
 
 const SERVER_INFO = {
   name: "claude-extension-bridge",
   version: "0.1.0",
 };
+
+const AUTO_RECONNECT =
+  String(process.env.CLAUDE_EXT_BRIDGE_AUTO_RECONNECT || "1").toLowerCase() !== "0";
+const RECONNECT_URL =
+  process.env.CLAUDE_EXT_BRIDGE_RECONNECT_URL || "https://clau.de/chrome/reconnect";
+const RECONNECT_COOLDOWN_MS = Number.parseInt(
+  process.env.CLAUDE_EXT_BRIDGE_RECONNECT_COOLDOWN_MS || "5000",
+  10
+);
+const RECONNECT_RETRY_DELAY_MS = Number.parseInt(
+  process.env.CLAUDE_EXT_BRIDGE_RECONNECT_RETRY_DELAY_MS || "1400",
+  10
+);
+let lastReconnectAttemptAt = 0;
 
 function sendMcpMessage(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -117,9 +137,149 @@ function parseMcpFrames(chunk, state) {
   return messages;
 }
 
-function daemonRequest(method, params, timeoutMs = 20000) {
+function endpointLabel(endpoint) {
+  return `${endpoint.host}:${endpoint.port}`;
+}
+
+function uniqueEndpoints(endpoints) {
+  const seen = new Set();
+  const out = [];
+  for (const endpoint of endpoints) {
+    if (!endpoint || typeof endpoint.host !== "string") {
+      continue;
+    }
+    const host = endpoint.host.trim();
+    const port = Number(endpoint.port);
+    if (!host || !Number.isFinite(port)) {
+      continue;
+    }
+    const key = `${host}:${port}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push({ host, port });
+  }
+  return out;
+}
+
+function getCandidateEndpoints() {
+  return uniqueEndpoints([IPC_CONNECT_ENDPOINT, ...(IPC_CONNECT_ENDPOINTS || [])]);
+}
+
+function candidateEndpointsText() {
+  return getCandidateEndpoints().map(endpointLabel).join(", ");
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function isRecoverableBridgeError(err) {
+  const message = String((err && err.message) || err || "");
+  const code = String((err && err.code) || "");
+
+  if (
+    code === "ECONNREFUSED" ||
+    code === "EHOSTUNREACH" ||
+    code === "ENETUNREACH" ||
+    code === "ETIMEDOUT" ||
+    code === "EACCES" ||
+    code === "EPERM"
+  ) {
+    return true;
+  }
+
+  return (
+    /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EACCES|EPERM/i.test(
+      message
+    ) ||
+    /Timed out waiting for daemon/i.test(message) ||
+    /Daemon socket closed before response/i.test(message) ||
+    /Extension is not connected/i.test(message)
+  );
+}
+
+function trySpawnLauncher(command, args) {
+  try {
+    const result = spawnSync(command, args, {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    if (result.error) {
+      return false;
+    }
+    return result.status === 0 || result.status === null;
+  } catch (_) {
+    return false;
+  }
+}
+
+function triggerExtensionReconnect() {
+  if (!AUTO_RECONNECT) {
+    return false;
+  }
+
+  const now = Date.now();
+  if (
+    Number.isFinite(RECONNECT_COOLDOWN_MS) &&
+    RECONNECT_COOLDOWN_MS > 0 &&
+    now - lastReconnectAttemptAt < RECONNECT_COOLDOWN_MS
+  ) {
+    return false;
+  }
+  lastReconnectAttemptAt = now;
+
+  const launchers = [];
+  if (process.platform === "win32") {
+    launchers.push({
+      command: "cmd.exe",
+      args: ["/c", "start", "", RECONNECT_URL],
+    });
+  } else if (process.platform === "linux") {
+    launchers.push({
+      command: "/mnt/c/Windows/System32/cmd.exe",
+      args: ["/c", "start", "", RECONNECT_URL],
+    });
+    launchers.push({
+      command: "cmd.exe",
+      args: ["/c", "start", "", RECONNECT_URL],
+    });
+    launchers.push({
+      command: "wslview",
+      args: [RECONNECT_URL],
+    });
+    launchers.push({
+      command: "xdg-open",
+      args: [RECONNECT_URL],
+    });
+  } else if (process.platform === "darwin") {
+    launchers.push({
+      command: "open",
+      args: [RECONNECT_URL],
+    });
+  }
+
+  for (const launcher of launchers) {
+    if (trySpawnLauncher(launcher.command, launcher.args)) {
+      logErr(
+        "Triggered extension reconnect URL via",
+        launcher.command,
+        `(${RECONNECT_URL})`
+      );
+      return true;
+    }
+  }
+
+  logErr("Failed to trigger reconnect URL automatically:", RECONNECT_URL);
+  return false;
+}
+
+function daemonRequestSingle(endpoint, method, params, timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection(IPC_CONNECT_ENDPOINT);
+    const socket = net.createConnection(endpoint);
     let settled = false;
     let buf = "";
 
@@ -140,7 +300,9 @@ function daemonRequest(method, params, timeoutMs = 20000) {
     };
 
     const timer = setTimeout(() => {
-      finish(new Error(`Timed out waiting for daemon (${method})`));
+      const err = new Error(`Timed out waiting for daemon (${method})`);
+      err.code = "ETIMEDOUT";
+      finish(err);
     }, timeoutMs);
 
     socket.setEncoding("utf8");
@@ -181,6 +343,67 @@ function daemonRequest(method, params, timeoutMs = 20000) {
       }
     });
   });
+}
+
+function formatFailures(failures) {
+  return failures
+    .map((failure) => {
+      const endpoint = endpointLabel(failure.endpoint);
+      const msg = String((failure.error && failure.error.message) || failure.error);
+      return `${endpoint}: ${msg}`;
+    })
+    .join(" | ");
+}
+
+async function requestAcrossEndpoints(method, params, timeoutMs) {
+  const failures = [];
+
+  for (const endpoint of getCandidateEndpoints()) {
+    try {
+      const result = await daemonRequestSingle(endpoint, method, params, timeoutMs);
+      return { ok: true, result, endpoint, failures };
+    } catch (error) {
+      failures.push({ endpoint, error });
+      if (!isRecoverableBridgeError(error)) {
+        break;
+      }
+    }
+  }
+
+  return { ok: false, failures };
+}
+
+async function daemonRequest(method, params, timeoutMs = 20000) {
+  let attempt = await requestAcrossEndpoints(method, params, timeoutMs);
+  if (attempt.ok) {
+    return attempt.result;
+  }
+
+  const recoverable = attempt.failures.some((f) => isRecoverableBridgeError(f.error));
+  let reconnectAttempted = false;
+
+  if (recoverable && triggerExtensionReconnect()) {
+    reconnectAttempted = true;
+    if (RECONNECT_RETRY_DELAY_MS > 0) {
+      await sleep(RECONNECT_RETRY_DELAY_MS);
+    }
+    attempt = await requestAcrossEndpoints(method, params, timeoutMs);
+    if (attempt.ok) {
+      return attempt.result;
+    }
+  }
+
+  const base = `Failed contacting daemon (${method})`;
+  const suffix = reconnectAttempted ? " after reconnect attempt" : "";
+  const details = formatFailures(attempt.failures);
+  const message = details ? `${base}${suffix}: ${details}` : `${base}${suffix}`;
+
+  const err = new Error(message);
+  const firstCode = attempt.failures.find((f) => f.error && f.error.code);
+  if (firstCode && firstCode.error && firstCode.error.code) {
+    err.code = firstCode.error.code;
+  }
+  throw err;
 }
 
 function toText(value) {
@@ -254,7 +477,7 @@ async function handleToolsCall(id, params) {
         content: [
           {
             type: "text",
-            text: `Bridge status failed (${IPC_CONNECT_ENDPOINT.host}:${IPC_CONNECT_ENDPOINT.port}): ${String(err.message || err)}`,
+            text: `Bridge status failed (${candidateEndpointsText()}): ${String(err.message || err)}`,
           },
         ],
         isError: true,
@@ -372,8 +595,8 @@ function main() {
   });
 
   logErr(
-    "MCP server ready. IPC endpoint:",
-    `${IPC_CONNECT_ENDPOINT.host}:${IPC_CONNECT_ENDPOINT.port}`
+    "MCP server ready. IPC endpoints:",
+    candidateEndpointsText()
   );
 }
 
