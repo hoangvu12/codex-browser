@@ -14,6 +14,9 @@ const {
 } = require("./bridge-common");
 
 const TOOL_TIMEOUT_MS = 180000;
+const BRIDGE_TOOL_SOURCE = "bridge";
+const BRIDGE_PERMISSION_MODE = "skip_all_permission_checks";
+const BRIDGE_HANDLE_PERMISSION_PROMPTS = false;
 
 const nativeState = { buffer: Buffer.alloc(0) };
 const ipcClients = new Set();
@@ -208,6 +211,9 @@ function processToolQueue() {
       tool: next.tool,
       args: next.args || {},
       client_id: next.clientId || "codex-mcp",
+      source: BRIDGE_TOOL_SOURCE,
+      permissionMode: BRIDGE_PERMISSION_MODE,
+      handlePermissionPrompts: BRIDGE_HANDLE_PERMISSION_PROMPTS,
     },
   });
 
