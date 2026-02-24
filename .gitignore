@@ -1,0 +1,8 @@
+# Local noise
+*.log
+*.tmp
+*.bak
+*.orig
+
+# Node modules
+node_modules/

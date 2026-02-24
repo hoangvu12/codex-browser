@@ -1,0 +1,12 @@
+{
+  "name": "codex-browser-bridge",
+  "version": "0.2.0",
+  "private": false,
+  "license": "MIT",
+  "description": "Bridge Claude browser extension native host to MCP for Codex",
+  "scripts": {
+    "mcp": "node mcp-server.js",
+    "native-host": "node native-host-daemon.js",
+    "check": "node --check bridge-common.js && node --check mcp-server.js && node --check native-host-daemon.js"
+  }
+}

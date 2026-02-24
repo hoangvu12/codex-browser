@@ -1,0 +1,6 @@
+# Add this block to ~/.codex/config.toml
+# Use Windows Node so the MCP server can connect to the Windows native host process.
+[mcp_servers.claude-ext-bridge]
+command = "C:\\Program Files\\nodejs\\node.exe"
+args = ["C:\\path\\to\\codex-browser\\mcp-server.js"]
+startup_timeout_sec = 45
