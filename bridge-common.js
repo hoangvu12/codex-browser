@@ -151,97 +151,318 @@ const TOOL_DEFS = [
     name: "computer",
     description:
       "Use mouse/keyboard interactions in the browser and take screenshots.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "left_click",
+            "right_click",
+            "type",
+            "screenshot",
+            "wait",
+            "scroll",
+            "key",
+            "left_click_drag",
+            "double_click",
+            "triple_click",
+            "zoom",
+            "scroll_to",
+            "hover",
+          ],
+        },
+        tabId: { type: "number" },
+        coordinate: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 2,
+          maxItems: 2,
+        },
+        start_coordinate: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 2,
+          maxItems: 2,
+        },
+        text: { type: "string" },
+        duration: { type: "number", minimum: 0, maximum: 30 },
+        scroll_direction: { type: "string", enum: ["up", "down", "left", "right"] },
+        scroll_amount: { type: "number", minimum: 1, maximum: 10 },
+        region: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 4,
+          maxItems: 4,
+        },
+        repeat: { type: "number", minimum: 1, maximum: 100 },
+        ref: { type: "string" },
+        modifiers: { type: "string" },
+      },
+      required: ["action", "tabId"],
+    },
   },
   {
     name: "javascript_tool",
     description: "Run JavaScript in the current page context.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: { type: "string", enum: ["javascript_exec"] },
+        text: { type: "string" },
+        tabId: { type: "number" },
+      },
+      required: ["action", "text", "tabId"],
+    },
   },
   {
     name: "navigate",
     description: "Navigate to a URL or move browser history forward/back.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        url: { type: "string" },
+        tabId: { type: "number" },
+      },
+      required: ["url", "tabId"],
+    },
   },
   {
     name: "file_upload",
     description: "Upload local files to page file inputs.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        paths: { type: "array", items: { type: "string" } },
+        ref: { type: "string" },
+        tabId: { type: "number" },
+      },
+      required: ["paths", "ref", "tabId"],
+    },
+  },
+  {
+    name: "find",
+    description: "Find elements on the page using natural language.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        query: { type: "string" },
+        tabId: { type: "number" },
+      },
+      required: ["query", "tabId"],
+    },
   },
   {
     name: "form_input",
     description: "Fill form elements by accessibility ref IDs.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        ref: { type: "string" },
+        value: { type: ["string", "boolean", "number"] },
+        tabId: { type: "number" },
+      },
+      required: ["ref", "value", "tabId"],
+    },
   },
   {
     name: "get_page_text",
     description: "Extract raw text content from the current page.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tabId: { type: "number" },
+        max_chars: { type: "number" },
+      },
+      required: ["tabId"],
+    },
   },
   {
     name: "gif_creator",
     description: "Record/export a workflow GIF from browser actions.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: { type: "string", enum: ["start_recording", "stop_recording", "export", "clear"] },
+        tabId: { type: "number" },
+        coordinate: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 2,
+          maxItems: 2,
+        },
+        download: { type: "boolean" },
+        filename: { type: "string" },
+        options: { type: "object" },
+      },
+      required: ["action", "tabId"],
+    },
   },
   {
     name: "read_console_messages",
     description: "Read browser console logs for the current tab/domain.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tabId: { type: "number" },
+        onlyErrors: { type: "boolean" },
+        clear: { type: "boolean" },
+        pattern: { type: "string" },
+        limit: { type: "number" },
+      },
+      required: ["tabId"],
+    },
   },
   {
     name: "read_network_requests",
     description: "Read network requests captured for the current tab.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tabId: { type: "number" },
+        urlPattern: { type: "string" },
+        clear: { type: "boolean" },
+        limit: { type: "number" },
+      },
+      required: ["tabId"],
+    },
   },
   {
     name: "read_page",
     description: "Read page accessibility tree representation.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        filter: { type: "string", enum: ["interactive", "all"] },
+        tabId: { type: "number" },
+        depth: { type: "number" },
+        ref_id: { type: "string" },
+        max_chars: { type: "number" },
+      },
+      required: ["tabId"],
+    },
   },
   {
     name: "resize_window",
     description: "Resize the active browser window.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        width: { type: "number" },
+        height: { type: "number" },
+        tabId: { type: "number" },
+      },
+      required: ["width", "height", "tabId"],
+    },
   },
   {
     name: "tabs_context",
     description: "Get tab context for the current tab group.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tabId: { type: "number" },
+      },
+    },
   },
   {
     name: "tabs_create",
     description: "Create a new tab in the current tab group.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tabId: { type: "number" },
+      },
+    },
   },
   {
     name: "update_plan",
     description: "Request user approval for a proposed action plan.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        domains: { type: "array", items: { type: "string" } },
+        approach: { type: "array", items: { type: "string" } },
+      },
+      required: ["domains", "approach"],
+    },
   },
   {
     name: "upload_image",
     description: "Upload captured/user image into page targets.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        imageId: { type: "string" },
+        ref: { type: "string" },
+        coordinate: {
+          type: "array",
+          items: { type: "number" },
+          minItems: 2,
+          maxItems: 2,
+        },
+        tabId: { type: "number" },
+        filename: { type: "string" },
+      },
+      required: ["imageId", "tabId"],
+      anyOf: [{ required: ["ref"] }, { required: ["coordinate"] }],
+    },
   },
   {
     name: "tabs_context_mcp",
     description: "Get MCP tab-group context (recommended first call).",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        createIfEmpty: { type: "boolean" },
+      },
+    },
   },
   {
     name: "tabs_create_mcp",
     description: "Create a new tab inside the MCP tab group.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
   {
     name: "shortcuts_list",
     description: "List Claude shortcuts/workflows.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
   {
     name: "shortcuts_execute",
     description: "Execute a Claude shortcut/workflow.",
-    inputSchema: { type: "object", additionalProperties: true },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        shortcutId: { type: "string" },
+        command: { type: "string" },
+      },
+      anyOf: [{ required: ["shortcutId"] }, { required: ["command"] }],
+    },
+  },
+  {
+    name: "turn_answer_start",
+    description:
+      "Call immediately before writing the final text response to the user (extension internal marker).",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
 ];
 

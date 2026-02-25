@@ -442,6 +442,39 @@ function normalizeExtensionToolContent(value) {
   return [{ type: "text", text: toText(value) }];
 }
 
+function normalizeToolArgs(name, args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return {};
+  }
+
+  if (name !== "javascript_tool") {
+    return args;
+  }
+
+  const normalized = { ...args };
+
+  // Backward compatibility for older callers that used PascalCase names.
+  if (typeof normalized.text !== "string" && typeof normalized.Code === "string") {
+    normalized.text = normalized.Code;
+  }
+  if (typeof normalized.action !== "string" && typeof normalized.Action === "string") {
+    normalized.action = normalized.Action;
+  }
+
+  if (typeof normalized.tabId !== "number") {
+    if (typeof normalized.TabId === "number") {
+      normalized.tabId = normalized.TabId;
+    } else if (typeof normalized.TabId === "string") {
+      const parsed = Number.parseInt(normalized.TabId, 10);
+      if (Number.isFinite(parsed)) {
+        normalized.tabId = parsed;
+      }
+    }
+  }
+
+  return normalized;
+}
+
 function getMcpTools() {
   return [
     {
@@ -459,7 +492,7 @@ function getMcpTools() {
 
 async function handleToolsCall(id, params) {
   const name = params && params.name;
-  const args = (params && params.arguments) || {};
+  const rawArgs = (params && params.arguments) || {};
 
   if (!name || typeof name !== "string") {
     sendMcpError(id, -32602, "tools/call missing tool name");
@@ -493,6 +526,7 @@ async function handleToolsCall(id, params) {
   }
 
   try {
+    const args = normalizeToolArgs(name, rawArgs);
     const res = await daemonRequest("call_tool", {
       tool: name,
       args,
